@@ -1,0 +1,437 @@
+import React, { useState, useEffect } from 'react';
+import { Timer, Trophy, Frown, CheckCircle, Play, RotateCcw, Volume2, Users, Send } from 'lucide-react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInWithCustomToken, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
+import { getFirestore, collection, addDoc, onSnapshot, query, doc } from 'firebase/firestore';
+
+// --- Cấu hình Firebase (Sử dụng biến môi trường có sẵn) ---
+const firebaseConfig = JSON.parse(__firebase_config);
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'bio-quiz-12';
+
+const questions = [
+  {
+    question: "Tiến hóa lớn là quá trình:",
+    options: ["Biến đổi tần số allele của quần thể", "Hình thành các loài mới từ một loài tổ tiên", "Hình thành các đơn vị phân loại trên loài (chi, họ, bộ...)", "Tích lũy đột biến gen trong thời gian ngắn"],
+    answer: 2,
+    explanation: "Tiến hóa lớn là quá trình hình thành các đơn vị phân loại trên loài như chi, họ, bộ, lớp, ngành và giới."
+  },
+  {
+    question: "Sự khác biệt cơ bản giữa tiến hóa lớn và tiến hóa nhỏ là:",
+    options: ["Tiến hóa nhỏ diễn ra quy mô lớn hơn", "Tiến hóa nhỏ hình thành loài mới, tiến hóa lớn hình thành đơn vị trên loài", "Tiến hóa lớn diễn ra nhanh hơn", "Tiến hóa nhỏ không chịu tác động của CLTN"],
+    answer: 1,
+    explanation: "Tiến hóa nhỏ kết thúc bằng việc hình thành loài mới, trong khi tiến hóa lớn diễn ra ở quy mô rộng lớn hơn và thời gian dài hơn."
+  },
+  {
+    question: "Giai đoạn tiến hóa hóa học là quá trình:",
+    options: ["Hình thành các tế bào sơ khai", "Tổng hợp chất hữu cơ từ vô cơ theo con đường hóa học", "Hình thành sinh vật đa bào", "Sự phát triển của các đại địa chất"],
+    answer: 1,
+    explanation: "Tiến hóa hóa học là quá trình tổng hợp các đại phân tử hữu cơ từ các chất vô cơ đơn giản."
+  },
+  {
+    question: "Thí nghiệm của Miller và Urey (1953) chứng minh điều gì?",
+    options: ["Sự hình thành tế bào nhân sơ", "Chất hữu cơ đơn giản có thể hình thành từ chất vô cơ", "Sự di cư của sinh vật từ vũ trụ", "Sự hình thành protein phức tạp"],
+    answer: 1,
+    explanation: "Thí nghiệm chứng minh trong điều kiện khí quyển nguyên thủy, các chất hữu cơ đơn giản có thể được tổng hợp hóa học."
+  },
+  {
+    question: "Giai đoạn tiến hóa tiền sinh học bắt đầu khi:",
+    options: ["Trái đất bắt đầu nguội lạnh", "Có sự xuất hiện của protein và acid nucleic", "Các đại phân tử tập hợp trong hệ thống mở (protobiont)", "Xuất hiện khả năng quang hợp"],
+    answer: 2,
+    explanation: "Tiến hóa tiền sinh học tập trung vào sự hình thành các protobiont (tế bào sơ khai) có màng bao bọc."
+  },
+  {
+    question: "Theo thuyết nội cộng sinh, ti thể và lục lạp có nguồn gốc từ:",
+    options: ["Biến đổi màng nhân", "Các vi khuẩn cộng sinh bên trong tế bào cổ xưa", "Sự tự nhân đôi lưới nội chất", "Tổng hợp trực tiếp từ ribosome"],
+    answer: 1,
+    explanation: "Ty thể và lục lạp được cho là có nguồn gốc từ các vi khuẩn hiếu khí và vi khuẩn lam cộng sinh trong tế bào nhân thực sơ khai."
+  },
+  {
+    question: "Trình tự các giai đoạn phát sinh sự sống trên Trái Đất là:",
+    options: ["Sinh học -> Tiền sinh học -> Hóa học", "Hóa học -> Sinh học -> Tiền sinh học", "Hóa học -> Tiền sinh học -> Sinh học", "Tiền sinh học -> Hóa học -> Sinh học"],
+    answer: 2,
+    explanation: "Tiến hóa hóa học -> Tiến hóa tiền sinh học -> Tiến hóa sinh học là trình tự chuẩn."
+  },
+  {
+    question: "Đại địa chất nào được mệnh danh là 'Kỷ nguyên của bò sát'?",
+    options: ["Đại Cổ sinh", "Đại Trung sinh", "Đại Tân sinh", "Đại Nguyên sinh"],
+    answer: 1,
+    explanation: "Đại Trung sinh chứng kiến sự thống trị tuyệt đối của các loài bò sát, đặc biệt là khủng long."
+  },
+  {
+    question: "Loài người hiện nay (Homo sapiens) xuất hiện vào đại nào?",
+    options: ["Đại Trung sinh", "Đại Cổ sinh", "Đại Tân sinh", "Đại Thái cổ"],
+    answer: 2,
+    explanation: "Loài người xuất hiện rất muộn, vào cuối kỷ Đệ tứ của đại Tân sinh."
+  },
+  {
+    question: "Hóa thạch là gì?",
+    options: ["Di tích sinh vật trong các lớp đất đá", "Sinh vật mới chết", "Mô hình sinh vật bằng đá", "Hình vẽ trên vách hang động"],
+    answer: 0,
+    explanation: "Hóa thạch là di tích của sinh vật để lại trong các lớp đất đá của vỏ Trái Đất."
+  },
+  {
+    question: "Bằng chứng quan trọng nhất về nguồn gốc chung của sinh giới là:",
+    options: ["Tương đồng hình thái", "Mã di truyền phổ biến và trình tự nucleotide", "Khả năng di chuyển", "Sinh sản hữu tính"],
+    answer: 1,
+    explanation: "Sự thống nhất về mã di truyền và cấu tạo phân tử là bằng chứng thuyết phục nhất về nguồn gốc chung."
+  },
+  {
+    question: "Chi người (Homo) được hình thành từ chi nào?",
+    options: ["Ardipithecus", "Australopithecus", "Gorilla", "Pan"],
+    answer: 1,
+    explanation: "Chi Homo tiến hóa từ một nhóm trong chi Australopithecus (vượn người phương nam)."
+  },
+  {
+    question: "Sự kiện nào xảy ra ở đại Cổ sinh?",
+    options: ["Thực vật có hoa xuất hiện", "Thực vật mạch và động vật lên cạn", "Thống trị của chim và thú", "Linh trưởng đầu tiên xuất hiện"],
+    answer: 1,
+    explanation: "Đại Cổ sinh là giai đoạn quan trọng khi sự sống di cư từ dưới nước lên cạn."
+  },
+  {
+    question: "Cây sự sống cho thấy điều gì?",
+    options: ["Các loài phát triển độc lập", "Quan hệ họ hàng và nguồn gốc chung", "Tốc độ tiến hóa như nhau", "Các loài không bao giờ tuyệt chủng"],
+    answer: 1,
+    explanation: "Sơ đồ cây sự sống mô tả quá trình phân nhánh và quan hệ tiến hóa giữa các sinh vật từ một tổ tiên chung."
+  },
+  {
+    question: "Sự tích lũy Oxy cách đây 2,5 tỷ năm có tác dụng:",
+    options: ["Làm tuyệt chủng mọi sinh vật", "Tạo tầng ozone và hô hấp hiếu khí", "Làm Trái Đất nóng lên", "Ngăn cản tổng hợp chất hữu cơ"],
+    answer: 1,
+    explanation: "Sự xuất hiện của Oxy do quang hợp đã thay đổi bầu khí quyển, tạo tầng Ozone bảo vệ Trái Đất và thúc đẩy tiến hóa sinh vật hiếu khí."
+  }
+];
+
+const punishments = [
+  "Đứng lên ngồi xuống 5 cái",
+  "Hát một đoạn bài hát thiếu nhi",
+  "Nhảy lò cò 3 vòng tại chỗ",
+  "Làm mặt xấu trong 5 giây",
+  "Kể một câu chuyện cười ngắn"
+];
+
+const rewards = ["Điểm cộng", "Một tràng pháo tay giòn giã 👏👏👏"];
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [gameState, setGameState] = useState('start'); // start, playing, feedback, result, leaderboard
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [score, setScore] = useState(0);
+  const [timer, setTimer] = useState(45);
+  const [feedback, setFeedback] = useState({ isCorrect: false, rewardOrPunish: "" });
+  const [studentName, setStudentName] = useState("");
+  const [leaderboard, setLeaderboard] = useState([]);
+  const [isSaving, setIsSaving] = useState(false);
+
+  // --- Auth logic ---
+  useEffect(() => {
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error("Auth error", err);
+      }
+    };
+    initAuth();
+    const unsubscribe = onAuthStateChanged(auth, setUser);
+    return () => unsubscribe();
+  }, []);
+
+  // --- Firestore Data ---
+  useEffect(() => {
+    if (!user) return;
+    const scoresRef = collection(db, 'artifacts', appId, 'public', 'data', 'scores');
+    const unsubscribe = onSnapshot(scoresRef, (snapshot) => {
+      const data = snapshot.docs.map(doc => doc.data());
+      // Sắp xếp điểm cao lên đầu trong bộ nhớ
+      const sorted = data.sort((a, b) => b.score - a.score).slice(0, 10);
+      setLeaderboard(sorted);
+    }, (error) => {
+      console.error("Firestore error", error);
+    });
+    return () => unsubscribe();
+  }, [user]);
+
+  useEffect(() => {
+    let interval;
+    if (gameState === 'playing' && timer > 0) {
+      interval = setInterval(() => {
+        setTimer((t) => t - 1);
+      }, 1000);
+    } else if (timer === 0 && gameState === 'playing') {
+      handleAnswer(-1);
+    }
+    return () => clearInterval(interval);
+  }, [gameState, timer]);
+
+  const startGame = () => {
+    setGameState('playing');
+    setCurrentIdx(0);
+    setScore(0);
+    setTimer(45);
+  };
+
+  const handleAnswer = (optionIdx) => {
+    const isCorrect = optionIdx === questions[currentIdx].answer;
+    let rewardOrPunish = "";
+
+    if (isCorrect) {
+      setScore(s => s + 1);
+      rewardOrPunish = rewards[Math.floor(Math.random() * rewards.length)];
+    } else {
+      rewardOrPunish = punishments[Math.floor(Math.random() * punishments.length)];
+    }
+
+    setFeedback({ isCorrect, rewardOrPunish });
+    setGameState('feedback');
+  };
+
+  const nextQuestion = () => {
+    if (currentIdx + 1 < questions.length) {
+      setCurrentIdx(currentIdx + 1);
+      setTimer(45);
+      setGameState('playing');
+    } else {
+      setGameState('result');
+    }
+  };
+
+  const saveScore = async () => {
+    if (!studentName.trim() || !user || isSaving) return;
+    setIsSaving(true);
+    try {
+      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'scores'), {
+        name: studentName,
+        score: score,
+        timestamp: Date.now(),
+        userId: user.uid
+      });
+      setGameState('leaderboard');
+    } catch (err) {
+      console.error("Save error", err);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-indigo-50 to-blue-100 flex items-center justify-center p-4 font-sans text-slate-800">
+      <div className="max-w-2xl w-full bg-white rounded-3xl shadow-2xl overflow-hidden border border-white/50">
+        
+        {/* Header Section */}
+        <div className="bg-gradient-to-r from-blue-600 to-indigo-600 p-6 text-white text-center shadow-lg">
+          <h1 className="text-2xl font-bold uppercase tracking-wider">Thử Thách Sinh Học 12</h1>
+          <p className="text-blue-100 opacity-90 text-sm">Bài 22: Tiến hóa lớn & Phát sinh chủng loại</p>
+        </div>
+
+        {/* Game Content */}
+        <div className="p-8">
+          {gameState === 'start' && (
+            <div className="text-center space-y-6 py-10">
+              <div className="flex justify-center">
+                <div className="bg-blue-50 p-6 rounded-full animate-bounce">
+                  <Trophy className="w-16 h-16 text-yellow-500" />
+                </div>
+              </div>
+              <h2 className="text-2xl font-bold text-slate-700">Chào mừng sĩ tử lớp 12!</h2>
+              <p className="text-slate-500 max-w-sm mx-auto">
+                Vượt qua 15 câu hỏi để ghi danh vào bảng vàng của lớp. Nhớ chuẩn bị tinh thần bị phạt nếu sai nhé!
+              </p>
+              <div className="flex flex-col gap-3 max-w-xs mx-auto">
+                <button 
+                  onClick={startGame}
+                  className="bg-blue-600 hover:bg-blue-700 text-white px-10 py-4 rounded-xl font-bold text-lg transition-all transform active:scale-95 shadow-lg shadow-blue-200"
+                >
+                  VÀO TRẬN NGAY
+                </button>
+                <button 
+                  onClick={() => setGameState('leaderboard')}
+                  className="flex items-center justify-center gap-2 text-blue-600 font-semibold py-2 hover:underline"
+                >
+                  <Users className="w-4 h-4" /> Xem Bảng Xếp Hạng
+                </button>
+              </div>
+            </div>
+          )}
+
+          {gameState === 'playing' && (
+            <div className="space-y-6">
+              <div className="flex justify-between items-center mb-4">
+                <span className="bg-blue-100 px-4 py-2 rounded-full text-xs font-bold text-blue-700">
+                  Câu {currentIdx + 1} / 15
+                </span>
+                <div className={`flex items-center gap-2 font-mono text-xl font-bold ${timer < 10 ? 'text-red-500 animate-pulse' : 'text-blue-600'}`}>
+                  <Timer className="w-6 h-6" />
+                  {timer}s
+                </div>
+              </div>
+
+              <h2 className="text-xl font-bold leading-tight min-h-[60px]">
+                {questions[currentIdx].question}
+              </h2>
+
+              <div className="grid gap-3">
+                {questions[currentIdx].options.map((option, i) => (
+                  <button
+                    key={i}
+                    onClick={() => handleAnswer(i)}
+                    className="text-left p-4 rounded-xl border-2 border-slate-100 hover:border-blue-400 hover:bg-blue-50 transition-all group flex items-start"
+                  >
+                    <span className="inline-flex shrink-0 w-8 h-8 bg-slate-100 group-hover:bg-blue-200 rounded-lg items-center justify-center font-bold mr-3 transition-colors">
+                      {String.fromCharCode(65 + i)}
+                    </span>
+                    <span className="pt-1">{option}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {gameState === 'feedback' && (
+            <div className="text-center space-y-6 py-4">
+              <div className="flex justify-center">
+                {feedback.isCorrect ? (
+                  <div className="bg-green-100 p-6 rounded-full shadow-inner">
+                    <CheckCircle className="w-16 h-16 text-green-600" />
+                  </div>
+                ) : (
+                  <div className="bg-red-100 p-6 rounded-full shadow-inner">
+                    <Frown className="w-16 h-16 text-red-600" />
+                  </div>
+                )}
+              </div>
+
+              <div className="max-w-md mx-auto">
+                <h2 className={`text-2xl font-bold mb-2 ${feedback.isCorrect ? 'text-green-600' : 'text-red-600'}`}>
+                  {feedback.isCorrect ? 'TUYỆT VỜI!' : 'TIẾC QUÁ!'}
+                </h2>
+                <div className="bg-slate-50 p-5 rounded-2xl text-slate-600 mb-4 text-sm leading-relaxed border border-slate-100">
+                  <p className="font-bold mb-1 text-slate-800">Giải thích:</p>
+                  {questions[currentIdx].explanation}
+                </div>
+                <div className={`p-4 rounded-xl font-bold flex items-center justify-center gap-3 animate-pulse ${feedback.isCorrect ? 'bg-yellow-50 text-yellow-700' : 'bg-orange-50 text-orange-700'}`}>
+                  {feedback.isCorrect ? "🎁 " + feedback.rewardOrPunish : "⚠️ " + feedback.rewardOrPunish}
+                </div>
+              </div>
+
+              <button 
+                onClick={nextQuestion}
+                className="bg-slate-800 hover:bg-slate-900 text-white px-10 py-3 rounded-xl font-bold transition-all shadow-md active:scale-95"
+              >
+                CÂU TIẾP THEO
+              </button>
+            </div>
+          )}
+
+          {gameState === 'result' && (
+            <div className="text-center space-y-6 py-4">
+              <div className="relative inline-block">
+                <Trophy className="w-24 h-24 text-yellow-500 mx-auto" />
+                <div className="absolute -top-2 -right-2 bg-blue-600 text-white text-xs font-bold px-3 py-1 rounded-full shadow-lg">
+                   Hoàn thành!
+                </div>
+              </div>
+              <div>
+                <h2 className="text-3xl font-extrabold text-slate-800">KẾT QUẢ CỦA BẠN</h2>
+                <div className="flex justify-center items-baseline gap-2 my-2">
+                  <span className="text-7xl font-black text-blue-600">{score}</span>
+                  <span className="text-2xl font-bold text-slate-300">/ 15</span>
+                </div>
+                <p className="text-slate-500 font-medium italic">
+                  {score >= 12 ? "Bạn là bậc thầy tiến hóa!" : score >= 8 ? "Khá lắm, tiếp tục phát huy nhé!" : "Cần ôn tập kỹ hơn về các đại địa chất."}
+                </p>
+              </div>
+
+              <div className="bg-blue-50 p-6 rounded-2xl space-y-3 border border-blue-100 max-w-sm mx-auto">
+                <p className="text-sm font-bold text-blue-800">Lưu điểm vào bảng xếp hạng</p>
+                <div className="flex gap-2">
+                  <input 
+                    type="text" 
+                    placeholder="Nhập tên của bạn..." 
+                    value={studentName}
+                    onChange={(e) => setStudentName(e.target.value)}
+                    className="flex-1 px-4 py-2 rounded-lg border border-blue-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <button 
+                    onClick={saveScore}
+                    disabled={!studentName.trim() || isSaving}
+                    className="bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white p-2 rounded-lg transition-colors"
+                  >
+                    <Send className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+              
+              <button 
+                onClick={startGame}
+                className="text-slate-500 font-semibold hover:text-blue-600 flex items-center gap-1 mx-auto"
+              >
+                <RotateCcw className="w-4 h-4" /> Thử lại từ đầu
+              </button>
+            </div>
+          )}
+
+          {gameState === 'leaderboard' && (
+            <div className="space-y-6">
+              <div className="flex items-center justify-between">
+                <h2 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
+                  <Trophy className="text-yellow-500 w-6 h-6" /> Bảng Vàng Lớp Ta
+                </h2>
+                <button 
+                   onClick={() => setGameState('start')}
+                   className="text-xs font-bold text-blue-600 bg-blue-50 px-3 py-1 rounded-full hover:bg-blue-100"
+                >
+                  QUAY LẠI
+                </button>
+              </div>
+
+              <div className="bg-slate-50 rounded-2xl overflow-hidden border border-slate-100">
+                {leaderboard.length > 0 ? (
+                  <div className="divide-y divide-slate-100">
+                    {leaderboard.map((entry, i) => (
+                      <div key={i} className="flex items-center justify-between p-4 hover:bg-white transition-colors">
+                        <div className="flex items-center gap-4">
+                          <span className={`w-6 text-center font-bold ${i === 0 ? 'text-yellow-500' : i === 1 ? 'text-slate-400' : i === 2 ? 'text-amber-600' : 'text-slate-300'}`}>
+                            #{i + 1}
+                          </span>
+                          <span className="font-bold text-slate-700">{entry.name}</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <span className="text-xl font-black text-blue-600">{entry.score}</span>
+                          <span className="text-xs font-bold text-slate-400">ĐIỂM</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="p-10 text-center text-slate-400 italic">
+                    Chưa có ai lưu điểm. Hãy là người đầu tiên!
+                  </div>
+                )}
+              </div>
+              
+              <button 
+                onClick={startGame}
+                className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-xl font-bold shadow-lg"
+              >
+                CHƠI ĐỂ LÊN TOP
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* User ID & Info */}
+        <div className="px-8 py-3 bg-slate-100/50 flex justify-between items-center text-[10px] text-slate-400">
+          <span>{user ? `ID: ${user.uid}` : 'Đang kết nối...'}</span>
+          <span className="uppercase tracking-tighter font-bold">BioQuiz 12 Cloud Edition</span>
+        </div>
+      </div>
+    </div>
+  );
+}
